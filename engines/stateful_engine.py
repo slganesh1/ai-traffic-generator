@@ -84,6 +84,9 @@ def _run_sip_ue(target_ip: str, ue_index: int, config: dict) -> dict:
         send_update    = config.get("send_update", False),
         call_id        = ctx.get("sip_call_id", ""),
         rtp_ssrc       = int(ctx.get("rtp_ssrc") or 0),
+        user_agent     = config.get("user_agent", ""),
+        p_headers      = config.get("p_headers", {}),
+        sdp_codecs     = config.get("sdp_codecs", []),
     )
     ok = sm.run_full_flow()
     increment_packets()
@@ -1044,6 +1047,19 @@ def _run_mqtt_ue(target_ip: str, ue_index: int, config: dict) -> dict:
     else:
         sub_topics = None   # use default (iotdev<idx>/cmd)
 
+    # Accept both canonical keys and the short aliases set by user_behavior.py
+    publish_topic   = (config.get("publish_topic")
+                       or config.get("topic", ""))
+    publish_count   = int(config.get("publish_count")
+                          or config.get("publishes", 5))
+    publish_qos     = int(config.get("publish_qos")
+                          or config.get("qos", 1))
+    # payload may be bytes (from app_profiles.mqtt_payload) or a string template
+    raw_payload = config.get("publish_payload") or config.get("payload")
+    if isinstance(raw_payload, (bytes, bytearray)):
+        raw_payload = raw_payload.decode("utf-8", errors="replace")
+    publish_payload = raw_payload or "hello from UE {ue} msg {n}"
+
     sm = MQTTStateMachine(
         broker_ip        = target_ip,
         client_id        = config.get("client_id", ""),
@@ -1054,11 +1070,11 @@ def _run_mqtt_ue(target_ip: str, ue_index: int, config: dict) -> dict:
         password         = config.get("password", ""),
         clean_session    = bool(config.get("clean_session", True)),
         subscribe_topics = sub_topics,
-        publish_topic    = config.get("publish_topic", ""),
-        publish_count    = int(config.get("publish_count", 5)),
-        publish_qos      = int(config.get("publish_qos", 1)),
-        publish_payload  = config.get("publish_payload",
-                                      "hello from UE {ue} msg {n}"),
+        publish_topic    = publish_topic,
+        publish_count    = publish_count,
+        publish_qos      = publish_qos,
+        publish_payload  = publish_payload,
+        publish_retain   = bool(config.get("retain", False)),
         skip_subscribe   = bool(config.get("skip_subscribe", False)),
         skip_ping        = bool(config.get("skip_ping", False)),
         timeout          = float(config.get("timeout", 3.0)),

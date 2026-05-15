@@ -39,13 +39,15 @@ def _crlf(lines: list) -> bytes:
 # ── REGISTER ──────────────────────────────────────────────────────────────────
 
 def register(
-    registrar:    str,
-    aor:          str,          # address of record, e.g. "user@domain.com"
-    local_ip:     str  = "127.0.0.1",
-    local_port:   int  = 5060,
-    expires:      int  = 3600,
-    cseq:         int  = 1,
-    auth_header:  str  = None,  # Authorization header value if re-registering
+    registrar:      str,
+    aor:            str,          # address of record, e.g. "user@domain.com"
+    local_ip:       str  = "127.0.0.1",
+    local_port:     int  = 5060,
+    expires:        int  = 3600,
+    cseq:           int  = 1,
+    auth_header:    str  = None,  # Authorization header value if re-registering
+    user_agent:     str  = "",    # override UA string (e.g. "3GPP-gm/Release-14")
+    extra_headers:  dict = None,  # extra headers dict (e.g. IMS P-headers)
 ) -> bytes:
     """
     RFC 3261 §10 compliant SIP REGISTER.
@@ -54,21 +56,25 @@ def register(
     branch   = _branch()
     from_tag = _tag()
     call_id  = _call_id(local_ip)
+    ua       = user_agent or "AT-TrafficGen/2.0"
 
     lines = [
         f"REGISTER sip:{registrar} SIP/2.0",
         f"Via: SIP/2.0/UDP {local_ip}:{local_port};branch={branch};rport",
         f"From: <sip:{aor}>;tag={from_tag}",
-        f"To: <sip:{aor}>",           # No tag in initial REGISTER (RFC 3261 §20.39)
+        f"To: <sip:{aor}>",
         f"Call-ID: {call_id}",
         f"CSeq: {cseq} REGISTER",
         f"Contact: <sip:{aor}@{local_ip}:{local_port};transport=udp>;expires={expires}",
         f"Expires: {expires}",
         f"Max-Forwards: 70",
-        f"User-Agent: AT-TrafficGen/2.0",
+        f"User-Agent: {ua}",
         f"Allow: REGISTER, INVITE, ACK, BYE, CANCEL, OPTIONS, MESSAGE, UPDATE, PRACK",
         f"Supported: 100rel, timer, replaces, norefersub",
     ]
+    if extra_headers:
+        for k, v in extra_headers.items():
+            lines.append(f"{k}: {v}")
     if auth_header:
         lines.append(f"Authorization: {auth_header}")
     lines += ["Content-Length: 0", "", ""]
@@ -109,23 +115,25 @@ def invite(
     to_uri:          str,           # sip:called@domain
     from_uri:        str,           # sip:caller@domain
     proxy:           str,           # outbound proxy IP
-    local_ip:        str = "127.0.0.1",
-    local_port:      int = 5060,
-    rtp_port:        int = 20000,
-    cseq:            int = 1,
-    session_expires: int = 1800,    # RFC 4028 Session-Expires (seconds)
-    min_se:          int = 90,      # RFC 4028 Min-SE
-    call_id:         str = None,
-    from_tag:        str = None,
+    local_ip:        str  = "127.0.0.1",
+    local_port:      int  = 5060,
+    rtp_port:        int  = 20000,
+    cseq:            int  = 1,
+    session_expires: int  = 1800,
+    min_se:          int  = 90,
+    call_id:         str  = None,
+    from_tag:        str  = None,
+    user_agent:      str  = "",     # override UA (e.g. "Zoom/5.17.1 SIP")
+    extra_headers:   dict = None,   # IMS P-headers, X-headers, etc.
+    sdp_codecs:      list = None,   # codec lines for SDP m= section
 ) -> bytes:
     """
-    RFC 3261 §13.2.1 compliant SIP INVITE.
-    Includes SDP body (RFC 4566) — MANDATORY for voice/video call setup.
-    RFC 4028 Session-Expires and Min-SE headers for session timer negotiation.
+    RFC 3261 §13.2.1 compliant SIP INVITE with optional app-specific headers.
     """
     branch   = _branch()
     from_tag = from_tag or _tag()
     call_id  = call_id or _call_id(local_ip)
+    ua       = user_agent or "AT-TrafficGen/2.0"
     sdp      = _sdp_body(local_ip, rtp_port, version=1)
 
     lines = [
@@ -133,18 +141,24 @@ def invite(
         f"Via: SIP/2.0/UDP {local_ip}:{local_port};branch={branch};rport",
         f"Route: <sip:{proxy};lr>",
         f"From: <{from_uri}>;tag={from_tag}",
-        f"To: <{to_uri}>",               # No To-tag in initial INVITE
+        f"To: <{to_uri}>",
         f"Call-ID: {call_id}",
         f"CSeq: {cseq} INVITE",
         f"Contact: <sip:{local_ip}:{local_port};transport=udp>",
         f"Max-Forwards: 70",
-        f"User-Agent: AT-TrafficGen/2.0",
+        f"User-Agent: {ua}",
         f"Allow: INVITE, ACK, BYE, CANCEL, OPTIONS, UPDATE, PRACK, INFO",
         f"Supported: 100rel, timer, replaces",
         f"Require: 100rel",
-        f"Session-Expires: {session_expires};refresher=uac",  # RFC 4028
-        f"Min-SE: {min_se}",                                   # RFC 4028
+        f"Session-Expires: {session_expires};refresher=uac",
+        f"Min-SE: {min_se}",
         f"P-Preferred-Identity: <{from_uri}>",
+    ]
+    # Inject extra P-headers / IMS headers (VoLTE, Teams, etc.)
+    if extra_headers:
+        for k, v in extra_headers.items():
+            lines.append(f"{k}: {v}")
+    lines += [
         f"Content-Type: application/sdp",
         f"Content-Length: {len(sdp)}",
         "",

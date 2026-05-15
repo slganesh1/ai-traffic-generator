@@ -299,7 +299,10 @@ class SIPStateMachine:
                  options_interval:  float = 30.0,   # OPTIONS keepalive interval (s)
                  enable_keepalive:  bool  = True,
                  call_id:           str   = "",
-                 rtp_ssrc:          int   = 0):
+                 rtp_ssrc:          int   = 0,
+                 user_agent:        str   = "",
+                 p_headers:         dict  = None,
+                 sdp_codecs:        list  = None):
 
         self.proxy_ip         = proxy_ip
         self.domain           = domain or proxy_ip
@@ -323,6 +326,9 @@ class SIPStateMachine:
         self.enable_keepalive = enable_keepalive
         self.seed_call_id     = call_id
         self.rtp_ssrc         = rtp_ssrc
+        self.user_agent       = user_agent or ""
+        self.p_headers        = p_headers  or {}
+        self.sdp_codecs       = sdp_codecs or []
 
         self.state  = SIPState.IDLE
         self.ue_id  = f"SIP-{from_user}"
@@ -397,12 +403,14 @@ class SIPStateMachine:
 
         for attempt in range(2):   # attempt 0 = initial, attempt 1 = with auth
             reg_msg = register(
-                registrar   = self.domain,
-                aor         = f"{self.from_user}@{self.domain}",
-                local_ip    = local_ip,
-                local_port  = self.local_port,
-                cseq        = self._reg_cseq,
-                auth_header = auth_hdr,
+                registrar     = self.domain,
+                aor           = f"{self.from_user}@{self.domain}",
+                local_ip      = local_ip,
+                local_port    = self.local_port,
+                cseq          = self._reg_cseq,
+                auth_header   = auth_hdr,
+                user_agent    = self.user_agent,
+                extra_headers = self.p_headers if self.p_headers else None,
             )
             self._capture("TX", "REGISTER", reg_msg, {
                 "attempt":    attempt + 1,
@@ -565,6 +573,9 @@ class SIPStateMachine:
                 min_se          = self.min_se,
                 call_id         = self.dialog.call_id,
                 from_tag        = self.dialog.from_tag,
+                user_agent      = self.user_agent,
+                extra_headers   = self.p_headers if self.p_headers else None,
+                sdp_codecs      = self.sdp_codecs if self.sdp_codecs else None,
             )
 
             # Inject auth header inline if retrying

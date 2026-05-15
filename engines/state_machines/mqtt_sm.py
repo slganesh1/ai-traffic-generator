@@ -143,6 +143,7 @@ class MQTTStateMachine:
         publish_count:    int   = 5,
         publish_qos:      int   = 1,
         publish_payload:  str   = "hello from UE {ue} msg {n}",
+        publish_retain:   bool  = False,
         skip_subscribe:   bool  = False,
         skip_ping:        bool  = False,
         timeout:          float = 3.0,
@@ -163,6 +164,7 @@ class MQTTStateMachine:
         self.publish_count    = publish_count
         self.publish_qos      = publish_qos
         self.publish_payload  = publish_payload
+        self.publish_retain   = publish_retain
         self.skip_subscribe   = skip_subscribe
         self.skip_ping        = skip_ping
         self.timeout          = timeout
@@ -309,6 +311,7 @@ class MQTTStateMachine:
                 payload   = payload,
                 qos       = self.publish_qos,
                 packet_id = pid,
+                retain    = self.publish_retain,
             )
             self.kpi.messages_sent += 1
 

@@ -18,7 +18,10 @@ _STATEFUL_PROTOS = frozenset({"GTP", "SIP", "5G", "VOLTE", "HTTP", "HTTPS",
                               "DNS",
                               "LEARNED",
                               "VALIDATE",
-                              "FLOW"})
+                              "FLOW",
+                              "POPULATION", "SIMULATE",
+                              "ANALYZE",
+                              "SCENARIO_PLAN"})
 
 
 def route(data: dict, session_mgr):
@@ -293,6 +296,79 @@ def route(data: dict, session_mgr):
                         len(result.get("steps", [])),
                     )
                 )
+
+        # ── Population Simulator (Spirent/Ixia-style subscriber mix) ─────────
+        elif protocol in ("POPULATION", "SIMULATE"):
+            from engines.traffic_mix import ScenarioConfig, get_preset
+            from engines.population_simulator import simulate
+
+            preset_name = data.get("preset")
+            if preset_name:
+                cfg = get_preset(preset_name)
+                # Allow per-run overrides on top of preset
+                if "ue_count" in data:
+                    cfg.ue_count = int(data["ue_count"])
+                if "duration_s" in data:
+                    cfg.duration_s = float(data["duration_s"])
+                cfg.target_ip = data.get("target", cfg.target_ip)
+            else:
+                cfg = ScenarioConfig.from_dict({
+                    "name":        data.get("name", "router_run"),
+                    "network":     data.get("network", "5g_sa"),
+                    "ue_count":    ue_count,
+                    "duration_s":  float(data.get("duration_s", 300)),
+                    "target_ip":   data.get("target", "127.0.0.1"),
+                    "traffic_mix": data.get("traffic_mix", []),
+                    "impairments": data.get("impairments", {}),
+                    "subscriber_mix": data.get("subscriber_mix", {}),
+                    "mobility":    data.get("mobility", "urban_macro"),
+                    "seed":        data.get("seed"),
+                })
+
+            dry_run = bool(data.get("dry_run", False))
+            max_workers = int(data.get("max_workers", min(ue_count, 200)))
+            result = simulate(cfg, max_workers=max_workers, dry_run=dry_run)
+            log("INFO", "Router", result.summary())
+
+        # ── PCAP deep analysis (burst/IAT/RTP-jitter/TLS fingerprints) ────────
+        elif protocol == "ANALYZE":
+            from engines.ml.pcap_analyzer import analyze_pcap
+
+            pcap_path = data.get("pcap") or data.get("pcap_path", "")
+            if not pcap_path:
+                raise ValueError("ANALYZE requires 'pcap' key with path to PCAP file")
+            profile = analyze_pcap(
+                pcap_path,
+                flow_timeout_ms = int(data.get("flow_timeout_ms", 60_000)),
+                use_scapy       = bool(data.get("use_scapy", False)),
+                verbose         = True,
+            )
+            log("INFO", "Router", profile.summary())
+
+        # ── AI Scenario Planner (NL → ScenarioConfig + optional validation) ───
+        elif protocol == "SCENARIO_PLAN":
+            from ai_engine.scenario_planner import ScenarioPlanner
+
+            description = data.get("description") or data.get("query", "")
+            if not description:
+                raise ValueError("SCENARIO_PLAN requires 'description' key")
+            provider = data.get("provider", "claude")
+            validate = bool(data.get("validate", False))
+
+            planner = ScenarioPlanner(provider=provider)
+            if validate:
+                cfg, logs = planner.plan_and_validate(
+                    description,
+                    max_iterations = int(data.get("max_iterations", 3)),
+                )
+                log("INFO", "Router",
+                    "ScenarioPlanner: %d iteration(s), %d issues remaining" % (
+                        len(logs),
+                        len(logs[-1].get("issues", [])) if logs else 0))
+            else:
+                cfg = planner.plan(description)
+
+            log("INFO", "Router", "Generated scenario:\n" + cfg.to_json())
 
         # ── PCAP Validation Pipeline ───────────────────────────────────────────
         elif protocol == "VALIDATE":

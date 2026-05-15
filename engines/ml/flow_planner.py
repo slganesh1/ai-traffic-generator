@@ -222,8 +222,8 @@ def _dns_step(target_ip: str, hostname: str, port: int = 53,
             "port":           port,
             "count":          1,
             "payload":        dns_payload.hex(),
-            "_dns_hostname":  hostname_clean,
-            "_dns_domains":   domains,
+            "_dns_hostname":  hostname_clean,  # fallback for direct DNS SM use
+            "domains":        domains,          # consumed by _run_dns_ue
         },
     )
 

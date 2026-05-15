@@ -175,15 +175,18 @@ class AppPayloadProfile:
         return struct.pack(">BI", 0, len(payload)) + payload
 
     def dns_step_config(self, n_queries: int = 2) -> dict:
-        """Build a DNS step config with app-specific domain pool."""
+        """Build a DNS step config with app-specific domain pool.
+
+        Uses the 'domains' key consumed by _run_dns_ue in stateful_engine.
+        """
         pool = random.sample(
             self.dns_domains,
             min(n_queries, len(self.dns_domains))
         ) if self.dns_domains else []
         return {
-            "port":               53,
+            "port":                53,
             "queries_per_session": n_queries,
-            "domain_pool":         pool,
+            "domains":             pool,        # consumed by _run_dns_ue
         }
 
 
