@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>AI Telecom Traffic Generator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#070c14;color:#d0dce8;font-family:'Courier New',monospace;overflow:hidden;font-size:15px}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:#070c14}::-webkit-scrollbar-thumb{background:#1e3a5f;border-radius:2px}
+input,select,textarea{background:#0d1525!important;border:1px solid #1e3a5f!important;color:#d0dce8!important;border-radius:5px!important;padding:6px 10px!important;font-family:'Courier New',monospace;font-size:14px;outline:none!important;transition:border-color .2s}
+input:focus,select:focus,textarea:focus{border-color:#00d4ff66!important}
+label{color:#4a6070;font-size:13px;display:block;margin-bottom:4px}
+.btn{border:none;border-radius:6px;padding:8px 16px;cursor:pointer;font-family:'Courier New',monospace;font-size:14px;font-weight:700;transition:all .2s}
+.btn-primary{background:linear-gradient(135deg,#0077bb,#004488);color:#fff}
+.btn-primary:hover:not(:disabled){background:linear-gradient(135deg,#0099dd,#0055aa);transform:translateY(-1px)}
+.btn-primary:disabled{opacity:.3;cursor:not-allowed;transform:none}
+.btn-danger{background:linear-gradient(135deg,#aa2200,#881100);color:#fff}
+.btn-danger:hover{background:linear-gradient(135deg,#cc3300,#aa2200)}
+.btn-ghost{background:#0d1525;color:#8899aa;border:1px solid #1e3a5f}
+.btn-ghost:hover{border-color:#00d4ff44;color:#aabbcc}
+.btn-run{background:linear-gradient(135deg,#0077bb,#004488);color:#fff;border:none;border-radius:5px;padding:6px 14px;cursor:pointer;font-size:13px;font-weight:700;font-family:'Courier New',monospace;transition:all .2s;white-space:nowrap}
+.btn-run:hover:not(:disabled){background:linear-gradient(135deg,#0099dd,#0055aa)}
+.btn-run:disabled{opacity:.25;cursor:not-allowed}
+.card{background:#0d1525;border:1px solid #1a3050;border-radius:8px;padding:16px}
+.sc-card{background:#0d1525;border:1px solid #1a3050;border-radius:8px;padding:14px;transition:border-color .2s}
+.sc-card:hover{border-color:#00d4ff33}
+.tab{background:none;border:none;padding:10px 18px;cursor:pointer;font-family:'Courier New',monospace;font-size:14px;border-bottom:2px solid transparent;transition:all .2s;white-space:nowrap}
+.tab.on{color:#00d4ff;border-bottom-color:#00d4ff}
+.tab.off{color:#445566}
+.tab.off:hover{color:#8899aa}
+.badge{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:700}
+.metric{background:#0d1525;border:1px solid #1a3050;border-radius:8px;padding:14px 16px;text-align:center}
+.pulse{animation:pulse 1.3s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.2}}
+.log-row{font-size:13px;line-height:1.8;font-family:'Courier New',monospace}
+.running-banner{background:linear-gradient(90deg,#001a33,#002a44,#001a33);border-bottom:1px solid #00d4ff33;padding:6px 20px;display:flex;align-items:center;gap:12px;animation:banner 3s linear infinite}
+@keyframes banner{0%{background-position:0 0}100%{background-position:100% 0}}
+.tag-5g{background:#0d2d4a;color:#00d4ff;border:1px solid #00d4ff33}
+.tag-volte{background:#2d1a0d;color:#ff8800;border:1px solid #ff880033}
+.tag-sip{background:#1a2d0d;color:#44dd77;border:1px solid #44dd7733}
+.tag-gtp{background:#2d0d2d;color:#cc44ff;border:1px solid #cc44ff33}
+.tag-load{background:#2d0d0d;color:#ff4444;border:1px solid #ff444433}
+.tag-replay{background:#1a1a2d;color:#8888ff;border:1px solid #8888ff33}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback,useMemo} = React;
+
+// ── Scenario definitions ──────────────────────────────────────────────────────
+const SCENARIOS = [
+  // 5G NR
+  {id:"5g_reg",    cat:"5G / NR",      tag:"tag-5g",    label:"5G NR",  name:"5G SA Registration",     desc:"UE attach + NAS registration + PDU session",    proto:"5G",    defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:38412}},
+  {id:"5g_mass",   cat:"5G / NR",      tag:"tag-5g",    label:"5G NR",  name:"5G Mass Registration",   desc:"Bulk UE registration stress test",               proto:"5G",    defaults:{target:"127.0.0.1",ue_count:10, count:100,port:38412}},
+  {id:"5g_pdu",    cat:"5G / NR",      tag:"tag-5g",    label:"5G NR",  name:"5G PDU Session Setup",   desc:"PDU session establishment over N2/N11",          proto:"5G",    defaults:{target:"127.0.0.1",ue_count:1,  count:200,port:38412}},
+  {id:"5g_emg",    cat:"5G / NR",      tag:"tag-5g",    label:"5G NR",  name:"5G Emergency Call",      desc:"Emergency registration + IMS priority attach",   proto:"VOLTE", defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:5060}},
+  {id:"5g_ho",     cat:"5G / NR",      tag:"tag-5g",    label:"5G NR",  name:"5G Inter-gNB Handover",  desc:"Xn-based handover between gNBs",                 proto:"UDP",   defaults:{target:"127.0.0.1",ue_count:1,  count:500,port:38422}},
+  // VoLTE / IMS
+  {id:"vlt_full",  cat:"VoLTE / IMS",  tag:"tag-volte", label:"VoLTE",  name:"VoLTE Full Call",        desc:"Attach → GTP-C → SIP INVITE → RTP media",       proto:"VOLTE", defaults:{target:"127.0.0.1",ue_count:1,  count:200,port:5060}},
+  {id:"vlt_multi", cat:"VoLTE / IMS",  tag:"tag-volte", label:"VoLTE",  name:"VoLTE Multi-UE Calls",   desc:"Parallel VoLTE calls from multiple UEs",         proto:"VOLTE", defaults:{target:"127.0.0.1",ue_count:5,  count:200,port:5060}},
+  {id:"vlt_ims",   cat:"VoLTE / IMS",  tag:"tag-volte", label:"VoLTE",  name:"IMS Registration",       desc:"SIP REGISTER flow to IMS P-CSCF/S-CSCF",        proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:5060}},
+  {id:"vlt_sms",   cat:"VoLTE / IMS",  tag:"tag-volte", label:"VoLTE",  name:"SMS over IMS",           desc:"SIP MESSAGE method — SMS delivery over IMS",     proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:50, port:5060}},
+  {id:"vlt_vid",   cat:"VoLTE / IMS",  tag:"tag-volte", label:"VoLTE",  name:"Video Call (ViLTE)",     desc:"H.264 video call — SIP INVITE + RTP video",      proto:"RTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:300,port:4000}},
+  // SIP
+  {id:"sip_reg",   cat:"SIP",          tag:"tag-sip",   label:"SIP",    name:"SIP REGISTER",           desc:"UE registers to SIP proxy / P-CSCF",             proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:5060}},
+  {id:"sip_inv",   cat:"SIP",          tag:"tag-sip",   label:"SIP",    name:"SIP INVITE Call",        desc:"Full call setup: REGISTER → INVITE → ACK",       proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:200,port:5060}},
+  {id:"sip_bye",   cat:"SIP",          tag:"tag-sip",   label:"SIP",    name:"SIP BYE (Teardown)",     desc:"Active call teardown via SIP BYE",                proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:5060}},
+  {id:"sip_opt",   cat:"SIP",          tag:"tag-sip",   label:"SIP",    name:"SIP OPTIONS Keepalive",  desc:"Server health check / NAT keepalive",             proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:50, port:5060}},
+  {id:"sip_rein",  cat:"SIP",          tag:"tag-sip",   label:"SIP",    name:"SIP Re-INVITE (Hold)",   desc:"Call hold/resume via SIP re-INVITE",              proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:5060}},
+  // Core Network
+  {id:"gtp_cs",    cat:"Core Network", tag:"tag-gtp",   label:"GTP",    name:"GTP-C Create Session",   desc:"GTPv2-C Create Session Request → SGW/PGW",       proto:"GTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:2123}},
+  {id:"gtp_bulk",  cat:"Core Network", tag:"tag-gtp",   label:"GTP",    name:"GTP-C Bulk Sessions",    desc:"Batch GTP session creation (stress SGW)",         proto:"GTP",   defaults:{target:"127.0.0.1",ue_count:10, count:500,port:2123}},
+  {id:"gtp_del",   cat:"Core Network", tag:"tag-gtp",   label:"GTP",    name:"GTP-C Delete Session",   desc:"GTPv2-C Delete Session Request → PGW teardown",  proto:"GTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:100,port:2123}},
+  {id:"gtp_u",     cat:"Core Network", tag:"tag-gtp",   label:"UDP",    name:"GTP-U Data Tunnel",      desc:"GTP-U encapsulated user-plane UDP on S1-U/N3",    proto:"UDP",   defaults:{target:"127.0.0.1",ue_count:1,  count:1000,port:2152}},
+  {id:"rtp_aud",   cat:"Core Network", tag:"tag-gtp",   label:"RTP",    name:"RTP Audio Stream",       desc:"AMR-NB/WB RTP (RFC 4867) — VoLTE codec, jitter + loss models", proto:"RTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:500,port:4000}},
+  {id:"diam",      cat:"Core Network", tag:"tag-gtp",   label:"UDP",    name:"Diameter Cx/Dx (sim)",   desc:"HSS interface simulation — UDP-based Diameter",   proto:"UDP",   defaults:{target:"127.0.0.1",ue_count:1,  count:200,port:3868}},
+  // Load / Stress
+  {id:"atk_sip",   cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"SIP INVITE Flood",       desc:"High-rate SIP INVITE DoS simulation",             proto:"SIP",   defaults:{target:"127.0.0.1",ue_count:1,  count:2000,port:5060},  attack:"sip_flood"},
+  {id:"atk_gtp",   cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"GTP Session Flood",      desc:"Rapid GTP Create Session flood → SGW stress",     proto:"GTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:2000,port:2123}, attack:"gtp_flood"},
+  {id:"atk_rtp",   cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"RTP Media Flood",        desc:"RTP packet flood — media plane stress test",      proto:"RTP",   defaults:{target:"127.0.0.1",ue_count:1,  count:5000,port:4000},  attack:"rtp_flood"},
+  {id:"atk_udp",   cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"UDP Flood",              desc:"Generic high-rate UDP flood",                     proto:"UDP",   defaults:{target:"127.0.0.1",ue_count:1,  count:5000,port:9999},  attack:"udp_flood"},
+  {id:"atk_reg",   cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"UE Registration Storm",  desc:"Mass simultaneous UE registrations → AMF stress", proto:"5G",    defaults:{target:"127.0.0.1",ue_count:50, count:500,port:38412}},
+  {id:"atk_icmp",  cat:"Load / Stress",tag:"tag-load",  label:"LOAD",   name:"ICMP Flood",             desc:"ICMP echo request flood",                         proto:"UDP",   defaults:{target:"127.0.0.1",ue_count:1,  count:1000,port:0},    attack:"icmp_flood"},
+];
+
+const CATS = ["All", ...new Set(SCENARIOS.map(s=>s.cat))];
+const LC = {INFO:"#3399dd",WARNING:"#ddaa00",ERROR:"#ff5555",DEBUG:"#3a5060"};
+
+// ── API ───────────────────────────────────────────────────────────────────────
+const post = (url,body) => fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
+
+// ── Chart ─────────────────────────────────────────────────────────────────────
+function PktChart({history}){
+  const cv=useRef(null), ch=useRef(null);
+  useEffect(()=>{
+    if(!cv.current)return;
+    if(ch.current)ch.current.destroy();
+    ch.current=new Chart(cv.current,{
+      type:"line",
+      data:{labels:[],datasets:[
+        {label:"Total",data:[],borderColor:"#00d4ff",backgroundColor:"rgba(0,212,255,0.06)",borderWidth:2,pointRadius:0,fill:true,tension:0.3},
+        {label:"PPS", data:[],borderColor:"#ff8800",backgroundColor:"rgba(255,136,0,0.06)",borderWidth:1.5,pointRadius:0,fill:false,tension:0.3,yAxisID:"pps"}
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,animation:{duration:0},
+        plugins:{legend:{display:true,labels:{color:"#445566",font:{family:"'Courier New'",size:10}}}},
+        scales:{
+          x:{ticks:{color:"#334455",maxTicksLimit:8,font:{family:"'Courier New'",size:9}},grid:{color:"#0d1a2a"}},
+          y:{ticks:{color:"#556677",font:{family:"'Courier New'",size:9}},grid:{color:"#1a2d3f"},beginAtZero:true,title:{display:true,text:"Total Pkts",color:"#445566",font:{size:9}}},
+          pps:{position:"right",ticks:{color:"#ff8800",font:{family:"'Courier New'",size:9}},grid:{display:false},beginAtZero:true,title:{display:true,text:"PPS",color:"#ff8800",font:{size:9}}}
+        }}
+    });
+  },[]);
+  useEffect(()=>{
+    if(!ch.current)return;
+    ch.current.data.labels=history.map(h=>h.ts);
+    ch.current.data.datasets[0].data=history.map(h=>h.packets);
+    ch.current.data.datasets[1].data=history.map(h=>h.pps||0);
+    ch.current.update("none");
+  },[history]);
+  return <canvas ref={cv} style={{height:"190px",width:"100%"}}/>;
+}
+
+// ── LogRow ────────────────────────────────────────────────────────────────────
+function LogRow({e}){
+  const c=LC[e.level]||"#aaa";
+  return(
+    <div className="log-row">
+      <span style={{color:"#223344"}}>{e.timestamp} </span>
+      <span style={{color:c}}>[{(e.level||"").padEnd(7)}] </span>
+      <span style={{color:"#4a6070"}}>[{e.component}] </span>
+      <span style={{color:"#b0c4d4"}}>{e.message}</span>
+    </div>
+  );
+}
+
+// ── MetricBox ─────────────────────────────────────────────────────────────────
+function MetricBox({label,value,unit="",color="#00d4ff",sub}){
+  return(
+    <div className="metric">
+      <div style={{fontSize:"1.8rem",fontWeight:700,color,lineHeight:1,fontFamily:"'Courier New',monospace"}}>{value}<span style={{fontSize:"0.8rem",marginLeft:"4px",color:color+"88"}}>{unit}</span></div>
+      {sub&&<div style={{fontSize:"14px",color:"#335566",marginTop:"3px"}}>{sub}</div>}
+      <div style={{fontSize:"14px",color:"#334455",marginTop:"5px",letterSpacing:"0.5px"}}>{label}</div>
+    </div>
+  );
+}
+
+// ── ScenarioCard ──────────────────────────────────────────────────────────────
+const STATEFUL_PROTOS=new Set(["GTP","SIP","5G"]);
+const RTP_CONDITIONS=["voip_lab","excellent","good","fair","poor","handover"];
+const RTP_CODECS=["AMR-NB","AMR-WB","G711_PCMU","G711_PCMA"];
+
+function ScenCard({sc,running,openaiKey,anthropicKey,ollamaUrl,ollamaModel}){
+  const [cfg,setCfg]=useState({target:sc.defaults.target,count:sc.defaults.count,port:sc.defaults.port,ue_count:sc.defaults.ue_count});
+  const [stateful,setStateful]=useState(false);
+  const [rtpCodec,setRtpCodec]=useState("AMR-NB");
+  const [rtpCond,setRtpCond]=useState("good");
+  const upd=(k,v)=>setCfg(p=>({...p,[k]:v}));
+  const canStateful=STATEFUL_PROTOS.has(sc.proto)&&!sc.attack;
+  const isRTP=sc.proto==="RTP";
+
+  const doRun=()=>{
+    if(running)return;
+    const extra=isRTP?{codec:rtpCodec,condition:rtpCond}:{};
+    const data=sc.attack
+      ? {mode:"attack",attack:sc.attack,target:cfg.target,count:parseInt(cfg.count),port:parseInt(cfg.port),name:sc.name}
+      : {mode:"scenario",protocol:sc.proto,target:cfg.target,count:parseInt(cfg.count),port:parseInt(cfg.port),ue_count:parseInt(cfg.ue_count),name:sc.name,stateful:canStateful&&stateful,...extra};
+    post("/api/run",{use_ai:false,data,openai_key:openaiKey,anthropic_key:anthropicKey,ollama_url:ollamaUrl,ollama_model:ollamaModel});
+  };
+
+  const condColor={"voip_lab":"#00d4ff","excellent":"#00dd88","good":"#44cc44","fair":"#ddaa00","poor":"#dd4400","handover":"#cc00cc"};
+
+  return(
+    <div className="sc-card">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:"8px"}}>
+        <div>
+          <span className={`badge ${sc.tag}`}>{sc.label}</span>
+          <div style={{color:"#b8ccdc",fontWeight:700,fontSize:"14px",marginTop:"5px"}}>{sc.name}</div>
+          <div style={{color:"#3a5060",fontSize:"14px",marginTop:"2px",lineHeight:1.4}}>{sc.desc}</div>
+        </div>
+        <button className="btn-run" disabled={running} onClick={doRun} style={{marginLeft:"8px",flexShrink:0}}>
+          {running?"⏳":"▶"} Run
+        </button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",marginTop:"6px"}}>
+        <div><label>Target IP</label><input value={cfg.target} onChange={e=>upd("target",e.target.value)} style={{width:"100%"}}/></div>
+        <div><label>Count</label><input type="number" value={cfg.count} min={1} max={100000} onChange={e=>upd("count",e.target.value)} style={{width:"100%"}}/></div>
+        <div><label>Port</label><input type="number" value={cfg.port} min={0} max={65535} onChange={e=>upd("port",e.target.value)} style={{width:"100%"}}/></div>
+        <div><label>UE Count</label><input type="number" value={cfg.ue_count} min={1} max={1000} onChange={e=>upd("ue_count",e.target.value)} style={{width:"100%"}}/></div>
+      </div>
+      {isRTP&&(
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",marginTop:"6px"}}>
+          <div>
+            <label>Codec</label>
+            <select value={rtpCodec} onChange={e=>setRtpCodec(e.target.value)} style={{width:"100%",background:"#0d1f2d",color:"#b8ccdc",border:"1px solid #1e3448",padding:"4px",borderRadius:"4px",fontSize:"13px"}}>
+              {RTP_CODECS.map(c=><option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Network Condition</label>
+            <select value={rtpCond} onChange={e=>setRtpCond(e.target.value)} style={{width:"100%",background:"#0d1f2d",color:condColor[rtpCond]||"#b8ccdc",border:"1px solid #1e3448",padding:"4px",borderRadius:"4px",fontSize:"13px",fontWeight:600}}>
+              {RTP_CONDITIONS.map(c=><option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+      {canStateful&&(
+        <div style={{marginTop:"7px",display:"flex",alignItems:"center",gap:"7px"}}>
+          <label style={{display:"flex",alignItems:"center",gap:"6px",cursor:"pointer",userSelect:"none",fontSize:"13px",color: stateful?"#00d4ff":"#3a5060"}}>
+            <input type="checkbox" checked={stateful} onChange={e=>setStateful(e.target.checked)}
+              style={{accentColor:"#00d4ff",width:"13px",height:"13px"}}/>
+            <span style={{fontWeight:stateful?700:400}}>Stateful Mode</span>
+          </label>
+          {stateful&&<span style={{fontSize:"14px",color:"#00aa88",fontWeight:600}}>
+            ⇄ req/resp state machine — tracks {sc.proto==="GTP"?"SGW TEID":sc.proto==="SIP"?"To-tag":"GUTI"}
+          </span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Hex dump helper ───────────────────────────────────────────────────────────
+function hexDump(hexStr){
+  const bytes=hexStr.match(/.{1,2}/g)||[];
+  const rows=[];
+  for(let i=0;i<bytes.length;i+=16){
+    const chunk=bytes.slice(i,i+16);
+    const hex=chunk.map(b=>b.padStart(2,"0")).join(" ").padEnd(47," ");
+    const asc=chunk.map(b=>{const c=parseInt(b,16);return c>=32&&c<127?String.fromCharCode(c):"."}).join("");
+    rows.push(
+      <div key={i} style={{fontFamily:"'Courier New',monospace",fontSize:"13px",lineHeight:1.7,whiteSpace:"pre"}}>
+        <span style={{color:"#2a4a5a"}}>{i.toString(16).padStart(4,"0")}  </span>
+        <span style={{color:"#4488aa"}}>{hex}  </span>
+        <span style={{color:"#3a6070"}}>{asc}</span>
+      </div>
+    );
+  }
+  return rows;
+}
+
+// ── Protocol colour map ────────────────────────────────────────────────────────
+const PROTO_COLOR={"UDP":"#00d4ff","TCP":"#44ddff","SIP":"#44dd77","GTP-C":"#cc44ff","RTP":"#ff8800","5G-Sim":"#00aaff"};
+
+// ── InspectorTab ──────────────────────────────────────────────────────────────
+function InspectorTab({captures,selPkt,setSelPkt}){
+  const pkt=selPkt!=null?captures.find(c=>c.seq===selPkt):null;
+
+  return(
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"12px",height:"calc(100vh - 130px)"}}>
+
+      {/* Left — packet list */}
+      <div style={{display:"flex",flexDirection:"column",minHeight:0}}>
+        <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>
+          CAPTURED PACKETS — {captures.length} total
+        </div>
+        <div style={{flex:1,background:"#040810",border:"1px solid #1a2f45",borderRadius:"8px",overflowY:"auto"}}>
+          {captures.length===0
+            ?<div style={{color:"#1a3040",fontSize:"13px",padding:"20px",textAlign:"center"}}>
+               No packets yet — run a scenario to capture traffic
+             </div>
+            :<table style={{width:"100%",borderCollapse:"collapse",fontSize:"13px"}}>
+              <thead style={{position:"sticky",top:0,background:"#050a10",zIndex:1}}>
+                <tr>
+                  {["#","Time","Proto","Dst","Port","Size"].map(h=>(
+                    <th key={h} style={{color:"#2a4055",padding:"6px 8px",textAlign:"left",borderBottom:"1px solid #1a2f45",whiteSpace:"nowrap",fontWeight:700,letterSpacing:"0.5px",fontSize:"14px"}}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {captures.map((c,i)=>{
+                  const sel=selPkt===c.seq;
+                  const pc=PROTO_COLOR[c.proto]||"#778899";
+                  return(
+                    <tr key={c.seq} onClick={()=>setSelPkt(c.seq)}
+                      style={{cursor:"pointer",background:sel?"#0a1e35":i%2?"#0d1525":"transparent",borderLeft:sel?`3px solid ${pc}`:"3px solid transparent"}}>
+                      <td style={{padding:"4px 8px",color:"#2a4a5a",fontFamily:"'Courier New'"}}>{c.seq}</td>
+                      <td style={{padding:"4px 8px",color:"#335566",fontFamily:"'Courier New'"}}>{c.ts}</td>
+                      <td style={{padding:"4px 8px"}}>
+                        <span style={{background:pc+"22",color:pc,border:`1px solid ${pc}33`,borderRadius:"4px",padding:"1px 6px",fontSize:"14px",fontWeight:700}}>{c.proto}</span>
+                      </td>
+                      <td style={{padding:"4px 8px",color:"#5a7a8a",fontFamily:"'Courier New'"}}>{c.dst}</td>
+                      <td style={{padding:"4px 8px",color:"#3a5a6a",fontFamily:"'Courier New'"}}>{c.port}</td>
+                      <td style={{padding:"4px 8px",color:"#3a5a6a",fontFamily:"'Courier New'"}}>{c.size}B</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          }
+        </div>
+      </div>
+
+      {/* Right — packet detail */}
+      <div style={{display:"flex",flexDirection:"column",minHeight:0,gap:"10px"}}>
+
+        {/* Protocol fields */}
+        <div className="card" style={{flexShrink:0}}>
+          <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"10px"}}>
+            PROTOCOL FIELDS {pkt?`— ${pkt.proto} pkt #${pkt.seq}`:""}
+          </div>
+          {!pkt
+            ?<div style={{color:"#1a3040",fontSize:"13px"}}>← select a packet</div>
+            :<div>
+              {Object.entries(pkt.fields).map(([k,v])=>(
+                <div key={k} style={{display:"flex",gap:"12px",borderBottom:"1px solid #0d1a25",padding:"4px 0",fontSize:"13px"}}>
+                  <span style={{color:"#2a5a70",minWidth:"130px",flexShrink:0}}>{k}</span>
+                  <span style={{color:"#7aaccc",fontFamily:"'Courier New',monospace",wordBreak:"break-all"}}>{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          }
+        </div>
+
+        {/* Hex dump */}
+        <div style={{flex:1,background:"#040810",border:"1px solid #1a2f45",borderRadius:"8px",padding:"12px",overflowY:"auto",minHeight:0}}>
+          <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>
+            HEX DUMP {pkt?`— ${pkt.size} bytes`:""}
+          </div>
+          {!pkt
+            ?<div style={{color:"#1a3040",fontSize:"13px"}}>← select a packet to inspect</div>
+            :<div>
+              <div style={{fontSize:"14px",color:"#1e3a4a",marginBottom:"6px",fontFamily:"'Courier New'"}}>
+                {"offs  00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f  ASCII"}
+              </div>
+              <div style={{borderTop:"1px solid #0d1a25",paddingTop:"6px"}}>
+                {hexDump(pkt.hex)}
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── GTP Validator Panel ───────────────────────────────────────────────────────
+function GTPValidatorPanel(){
+  const [hex,setHex]=useState("");
+  const [result,setResult]=useState(null);
+  const [busy,setBusy]=useState(false);
+
+  const SEV_COLOR={ERROR:"#ff4444",WARNING:"#ffaa00"};
+
+  async function validate(){
+    if(!hex.trim())return;
+    setBusy(true);setResult(null);
+    try{
+      const r=await fetch("/api/validate/gtp",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({hex:hex.trim()})
+      });
+      setResult(await r.json());
+    }catch(e){setResult({error:String(e)});}
+    setBusy(false);
+  }
+
+  // Build a sample CSR hex for the placeholder
+  const SAMPLE_HINT="Paste GTPv2-C hex bytes (e.g. from Wireshark → Copy as Hex Stream)";
+
+  return(
+    <div style={{maxWidth:"900px",margin:"0 auto"}}>
+      <Section title="GTPv2-C PACKET VALIDATOR">
+        <div style={{marginBottom:"10px",color:"#3a5060",fontSize:"13px"}}>
+          Validates mandatory IEs, exact lengths, instance numbers and Bearer Context inner IEs
+          per 3GPP TS 29.274.
+        </div>
+        <textarea value={hex} onChange={e=>setHex(e.target.value)}
+          placeholder={SAMPLE_HINT}
+          style={{width:"100%",height:"120px",fontFamily:"'Courier New',monospace",
+                  fontSize:"13px",resize:"vertical",marginBottom:"10px"}}/>
+        <div style={{display:"flex",gap:"10px",alignItems:"center"}}>
+          <button className="btn btn-primary" disabled={busy||!hex.trim()} onClick={validate}>
+            {busy?"Validating…":"▶ Validate"}
+          </button>
+          <button className="btn btn-ghost" onClick={()=>{setHex("");setResult(null);}}>Clear</button>
+          {result&&result.length!==undefined&&(
+            <span style={{color:"#3a5060",fontSize:"13px"}}>
+              Packet: {result.length} bytes
+              &nbsp;•&nbsp;
+              <span style={{color:result.ok?"#44dd77":"#ff4444",fontWeight:700}}>
+                {result.ok?"✓ VALID":"✗ ISSUES FOUND"}
+              </span>
+            </span>
+          )}
+        </div>
+
+        {result&&result.error&&(
+          <div style={{marginTop:"14px",padding:"12px",background:"#1a0d0d",border:"1px solid #ff444433",
+                       borderRadius:"6px",color:"#ff4444",fontSize:"13px"}}>
+            ✗ {result.error}
+          </div>
+        )}
+
+        {result&&result.issues&&(
+          <div style={{marginTop:"14px"}}>
+            {result.issues.length===0?(
+              <div style={{padding:"14px",background:"#0d1a0d",border:"1px solid #44dd7733",
+                           borderRadius:"6px",color:"#44dd77",fontSize:"13px",textAlign:"center"}}>
+                ✓ No issues found — packet is compliant with TS 29.274
+              </div>
+            ):(
+              <div style={{display:"flex",flexDirection:"column",gap:"6px"}}>
+                {result.issues.map((iss,i)=>(
+                  <div key={i} style={{
+                    padding:"10px 14px",borderRadius:"6px",fontSize:"13px",
+                    background: iss.severity==="ERROR"?"#1a0d0d":"#1a1200",
+                    border:`1px solid ${(SEV_COLOR[iss.severity]||"#555")}33`,
+                    display:"grid",gridTemplateColumns:"80px 30px 120px 1fr",gap:"8px",
+                    alignItems:"center"
+                  }}>
+                    <span style={{color:SEV_COLOR[iss.severity]||"#aaa",fontWeight:700}}>
+                      {iss.severity}
+                    </span>
+                    <span style={{color:"#4a6070",fontSize:"12px"}}>IE {iss.ie_type}</span>
+                    <span style={{color:"#aabbcc"}}>{iss.ie_name}</span>
+                    <span style={{color:"#d0dce8"}}>{iss.description}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+
+// ── App ───────────────────────────────────────────────────────────────────────
+function App(){
+  const [ws_ok,setWsOk]=useState(false);
+  const [running,setRunning]=useState(false);
+  const [error,setError]=useState(null);
+  const [metrics,setMetrics]=useState({packets_sent:0,scenarios_run:0,errors:0,current_pps:0,elapsed:0,history:[]});
+  const [logs,setLogs]=useState([]);
+  const [sessions,setSessions]=useState({active:[],history:[],summary:{active:0,closed:0,total:0}});
+  const [lastScen,setLastScen]=useState("—");
+  const [lastProto,setLastProto]=useState("—");
+  const [tab,setTab]=useState("dashboard");
+  const [catFilter,setCatFilter]=useState("All");
+  const [engines,setEngines]=useState({socket:true,scapy:false,ueransim:false,go:false,ollama:false});
+  const [captures,setCaptures]=useState([]);
+  const [selPkt,setSelPkt]=useState(null);
+  const [runs,setRuns]=useState([]);
+  const [runStats,setRunStats]=useState({total:0,total_packets:0,max_pps:0,failures:0});
+  const [selRun,setSelRun]=useState(null);
+  const [runDetail,setRunDetail]=useState(null);
+  const [profiles,setProfiles]=useState([]);
+  const [newProfileName,setNewProfileName]=useState("");
+  const [runName,setRunName]=useState("");
+  const [qPps,setQPps]=useState(0);
+  const [execMode,setExecMode]=useState("threaded");
+  const [qConcurrency,setQConcurrency]=useState(200);
+  const [qNumWorkers,setQNumWorkers]=useState(4);
+  const [kpis,setKpis]=useState(null);
+
+  // Settings
+  const [provider,setProvider]=useState("ollama");
+  const [useAI,setUseAI]=useState(false);
+  const [desc,setDesc]=useState("");
+  const [openaiKey,setOpenaiKey]=useState("");
+  const [anthropicKey,setAnthropicKey]=useState("");
+  const [ollamaUrl,setOllamaUrl]=useState("http://localhost:11434");
+  const [ollamaModel,setOllamaModel]=useState("mistral");
+
+  // Quick-run config
+  const [qProto,setQProto]=useState("UDP");
+  const [qTarget,setQTarget]=useState("127.0.0.1");
+  const [qCount,setQCount]=useState(1000);
+  const [qPort,setQPort]=useState(12345);
+  const [qUe,setQUe]=useState(1);
+
+  const logEndRef=useRef(null);
+
+  useEffect(()=>{
+    let ws,timer;
+    const conn=()=>{
+      ws=new WebSocket(`ws://${window.location.host}/ws`);
+      ws.onopen=()=>setWsOk(true);
+      ws.onclose=()=>{setWsOk(false);timer=setTimeout(conn,2000)};
+      ws.onerror=()=>ws.close();
+      ws.onmessage=({data})=>{
+        try{
+          const d=JSON.parse(data);
+          if(d.type!=="update")return;
+          setRunning(d.running);
+          setError(d.error);
+          setMetrics(d.metrics);
+          setLogs(d.logs);
+          setSessions(d.sessions);
+          setLastScen(d.last_scenario);
+          setLastProto(d.last_protocol);
+          if(d.captures)setCaptures(d.captures);
+          if(d.kpis)setKpis(d.kpis);
+        }catch(_){}
+      };
+    };
+    conn();
+    return()=>{ws?.close();clearTimeout(timer)};
+  },[]);
+
+  useEffect(()=>{
+    if(tab==="terminal")logEndRef.current?.scrollIntoView({behavior:"smooth"});
+  },[logs,tab]);
+
+  useEffect(()=>{
+    const probe=()=>fetch("/api/engines").then(r=>r.json()).then(setEngines).catch(()=>{});
+    probe();
+    const t=setInterval(probe,15000);
+    return()=>clearInterval(t);
+  },[]);
+
+  const fetchRuns=useCallback(()=>{
+    fetch("/api/runs").then(r=>r.json()).then(d=>{setRuns(d.runs||[]);setRunStats(d.stats||{});}).catch(()=>{});
+  },[]);
+  const fetchProfiles=useCallback(()=>{
+    fetch("/api/profiles").then(r=>r.json()).then(d=>setProfiles(d.profiles||[])).catch(()=>{});
+  },[]);
+  useEffect(()=>{fetchRuns();fetchProfiles();},[]);
+  // Refresh runs list when a run finishes
+  useEffect(()=>{if(!running)fetchRuns();},[running]);
+
+  const loadRunDetail=useCallback((id)=>{
+    setSelRun(id);
+    fetch(`/api/runs/${id}`).then(r=>r.json()).then(setRunDetail).catch(()=>{});
+  },[]);
+  const deleteRun=(id)=>{
+    fetch(`/api/runs/${id}`,{method:"DELETE"}).then(()=>{setRuns(r=>r.filter(x=>x.id!==id));if(selRun===id){setSelRun(null);setRunDetail(null);}});
+  };
+  const exportRun=(id,fmt)=>{window.open(`/api/runs/${id}/export?fmt=${fmt}`);};
+  const saveProfile=()=>{
+    if(!newProfileName.trim())return;
+    const cfg={protocol:qProto,target:qTarget,count:qCount,port:qPort,ue_count:qUe,pps:qPps};
+    post("/api/profiles",{name:newProfileName.trim(),config:cfg}).then(()=>{fetchProfiles();setNewProfileName("");});
+  };
+  const loadProfile=(p)=>{
+    const c=p.config||{};
+    if(c.protocol)setQProto(c.protocol);
+    if(c.target)setQTarget(c.target);
+    if(c.count)setQCount(c.count);
+    if(c.port)setQPort(c.port);
+    if(c.ue_count)setQUe(c.ue_count);
+    if(c.pps!==undefined)setQPps(c.pps);
+    fetch(`/api/profiles/${encodeURIComponent(p.name)}/use`,{method:"POST"}).then(fetchProfiles);
+    setTab("dashboard");
+  };
+  const deleteProfile=(name)=>{
+    fetch(`/api/profiles/${encodeURIComponent(name)}`,{method:"DELETE"}).then(fetchProfiles);
+  };
+
+  const quickRun=()=>{
+    post("/api/run",{use_ai:false,
+      run_name: runName||`Quick: ${qProto}`,
+      data:{mode:"scenario",protocol:qProto,target:qTarget,count:parseInt(qCount),port:parseInt(qPort),ue_count:parseInt(qUe),pps:parseInt(qPps)||0,name:runName||`Quick: ${qProto}`,exec_mode:execMode,concurrency:parseInt(qConcurrency)||200,num_workers:parseInt(qNumWorkers)||4},
+      openai_key:openaiKey,anthropic_key:anthropicKey,ollama_url:ollamaUrl,ollama_model:ollamaModel
+    });
+  };
+
+  const aiRun=()=>{
+    post("/api/run",{use_ai:true,scenario:desc,provider,openai_key:openaiKey,anthropic_key:anthropicKey,ollama_url:ollamaUrl,ollama_model:ollamaModel});
+  };
+
+  const doStop=()=>post("/api/stop",{});
+  const doClear=()=>post("/api/clear",{});
+  const dlLogs=()=>{
+    const txt=logs.map(l=>`[${l.timestamp}] [${l.level}] [${l.component}] ${l.message}`).join("\n");
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([txt],{type:"text/plain"}));
+    a.download="traffic.log";a.click();
+  };
+
+  const visScen=useMemo(()=>catFilter==="All"?SCENARIOS:SCENARIOS.filter(s=>s.cat===catFilter),[catFilter]);
+  const errCnt=useMemo(()=>logs.filter(l=>l.level==="ERROR").length,[logs]);
+
+  const TABS=[
+    {id:"dashboard",label:"📊 Dashboard"},
+    {id:"terminal",label:"💻 Terminal"},
+    {id:"scenarios",label:"📋 Scenarios"},
+    {id:"inspector",label:"🔬 Inspector"},
+    {id:"runs",     label:"📁 Runs"},
+    {id:"sessions", label:"🗂 Sessions"},
+    {id:"validator",label:"🔍 GTP Validator"},
+    {id:"settings", label:"⚙️ Settings"},
+  ];
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100vh",background:"#070c14"}}>
+
+      {/* ── TOP BAR ── */}
+      <div style={{background:"#050a10",borderBottom:"1px solid #1a2f45",padding:"0 20px",display:"flex",alignItems:"center",gap:"16px",height:"52px",flexShrink:0}}>
+        <svg style={{height:"30px",width:"auto",flexShrink:0}} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 174 40" fill="none">
+          <path d="M94.1348 9.90015C97.4099 9.90015 99.805 10.9747 101.319 13.1228C102.156 14.329 102.605 15.5397 102.667 16.7546H98.5986C98.3345 15.8215 97.9958 15.1168 97.582 14.6414C96.8425 13.7964 95.7464 13.3738 94.2939 13.3738C92.8149 13.3738 91.648 13.9724 90.7939 15.1697C89.9399 16.3582 89.5127 18.0448 89.5127 20.2283C89.5127 22.4116 89.9625 24.0496 90.8604 25.1414C91.7672 26.2239 92.9158 26.7653 94.3066 26.7654C95.7329 26.7654 96.821 26.2983 97.5693 25.365C97.983 24.8632 98.3258 24.1104 98.5986 23.1072H102.627C102.275 25.229 101.376 26.9546 99.9326 28.2839C98.4799 29.6134 96.622 30.2781 94.3594 30.2781C91.5597 30.278 89.3591 29.3798 87.7568 27.5837C86.1545 25.7789 85.3525 23.3049 85.3525 20.1619C85.3526 16.7635 86.2644 14.1445 88.0869 12.3044C89.6716 10.7021 91.6874 9.90024 94.1348 9.90015ZM65.7686 13.7175H59.9443V29.7371H55.8506V13.7175H50V10.2703H65.7686V13.7175ZM82.5537 13.7175H72.252V17.8503H81.708V21.2312H72.252V26.2371H83.0283V29.7371H68.2773V10.2703H82.5537V13.7175ZM109.746 17.6921H117.354V10.2703H121.395V29.7371H117.354V21.0466H109.746V29.7371H105.719V10.2703H109.746V17.6921ZM139.434 13.7175H133.609V29.7371H129.516V13.7175H123.665V10.2703H139.434V13.7175ZM156.218 13.7175H145.917V17.8503H155.374V21.2312H145.917V26.2371H156.693V29.7371H141.942V10.2703H156.218V13.7175ZM173.613 13.532L163.431 26.3035H173.64V29.7371H158.492V26.3035L168.542 13.7175H158.742V10.2703H173.613V13.532Z" fill="#4a9eff"/>
+          <g filter="url(#tbf0)"><path d="M34.1384 0H5.86149C2.62428 0 0 2.61318 0 5.8367V34.1605C0 37.384 2.62428 39.9972 5.86149 39.9972H34.1384C37.3756 39.9972 39.9998 37.384 39.9998 34.1605V5.8367C39.9998 2.61318 37.3756 0 34.1384 0Z" fill="#144CDD"/></g>
+          <path d="M22.5574 21.5458C22.0535 21.5458 21.645 21.9118 21.645 22.3633V40H19.8203V22.3633C19.8203 21.009 21.0457 19.9111 22.5574 19.9111H39.9886V21.5458H22.5574Z" fill="url(#tbg0)"/>
+          <path d="M17.7823 18.2411C18.3176 18.2411 18.7516 17.8751 18.7516 17.4236V0H20.6901V17.4236C20.6901 18.7779 19.3883 19.8758 17.7823 19.8758H0.0136719V18.2411H17.7823Z" fill="url(#tbg1)"/>
+          <defs>
+            <filter id="tbf0" x="0" y="0" width="40" height="39.9971" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+              <feFlood floodOpacity="0" result="bg"/><feBlend mode="normal" in="SourceGraphic" in2="bg" result="shape"/>
+              <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="a"/>
+              <feOffset/><feGaussianBlur stdDeviation="1.2"/><feComposite in2="a" operator="arithmetic" k2="-1" k3="1"/>
+              <feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/><feBlend mode="normal" in2="shape"/>
+            </filter>
+            <linearGradient id="tbg0" x1="29.9" y1="19.9" x2="29.9" y2="40" gradientUnits="userSpaceOnUse"><stop stopColor="#F6F5F2"/><stop offset="1" stopColor="white"/></linearGradient>
+            <linearGradient id="tbg1" x1="10.4" y1="0" x2="10.4" y2="19.9" gradientUnits="userSpaceOnUse"><stop stopColor="#F6F5F2"/><stop offset="1" stopColor="white"/></linearGradient>
+          </defs>
+        </svg>
+        <div style={{display:"flex",flexDirection:"column",justifyContent:"center",lineHeight:1.1}}>
+          <span style={{color:"#00d4ff",fontWeight:700,fontSize:"15px",letterSpacing:"2px"}}>AI TELECOM TRAFFIC GENERATOR</span>
+          <span style={{color:"#1e3a5f",fontSize:"11px",letterSpacing:"1px",marginTop:"3px"}}>NETWORK SIMULATION PLATFORM</span>
+        </div>
+        <span style={{color:"#1a3050",fontSize:"14px"}}>|</span>
+        <span style={{color:"#334455",fontSize:"13px"}}>Proto: <span style={{color:"#00aacc"}}>{lastProto}</span></span>
+        <span style={{color:"#334455",fontSize:"13px"}}>Last: <span style={{color:"#667788"}}>{lastScen}</span></span>
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:"10px"}}>
+          {running&&(
+            <button className="btn btn-danger" style={{padding:"5px 14px",fontSize:"13px"}} onClick={doStop}>⏹ STOP</button>
+          )}
+          <span style={{fontSize:"13px",color:ws_ok?"#00aa66":"#aa3300"}}>{ws_ok?"◉ LIVE":"○ CONN..."}</span>
+          <span className={running?"pulse":""} style={{fontSize:"13px",fontWeight:700,color:running?"#00ff88":error?"#ff4444":"#334455"}}>
+            {running?"● RUNNING":error?"● ERROR":"● IDLE"}
+          </span>
+        </div>
+      </div>
+
+      {/* ── RUNNING BANNER ── */}
+      {running&&(
+        <div style={{background:"#001a33",borderBottom:"1px solid #00d4ff22",padding:"5px 20px",display:"flex",alignItems:"center",gap:"16px",flexShrink:0}}>
+          <span className="pulse" style={{color:"#00ff88",fontSize:"13px"}}>●</span>
+          <span style={{color:"#00aa66",fontSize:"13px",fontWeight:700}}>GENERATING TRAFFIC</span>
+          <span style={{color:"#334455",fontSize:"13px"}}>{metrics.packets_sent.toLocaleString()} packets sent</span>
+          <span style={{color:"#ff8800",fontSize:"13px"}}>{metrics.current_pps} pps</span>
+          <span style={{color:"#334455",fontSize:"13px"}}>{metrics.elapsed}s elapsed</span>
+        </div>
+      )}
+
+      {/* ── TABS ── */}
+      <div style={{background:"#050a10",borderBottom:"1px solid #1a2f45",padding:"0 20px",display:"flex",gap:"2px",flexShrink:0}}>
+        {TABS.map(t=>(
+          <button key={t.id} className={`tab ${tab===t.id?"on":"off"}`} onClick={()=>setTab(t.id)}>{t.label}</button>
+        ))}
+        <div style={{marginLeft:"auto",display:"flex",gap:"6px",alignItems:"center"}}>
+          <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:"13px"}} onClick={doClear}>Clear</button>
+        </div>
+      </div>
+
+      {/* ── CONTENT ── */}
+      <div style={{flex:1,overflowY:"auto",padding:"16px 20px"}}>
+
+        {/* ══ DASHBOARD ══ */}
+        {tab==="dashboard"&&(
+          <div>
+            {/* Metrics row */}
+            <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:"8px",marginBottom:"14px"}}>
+              <MetricBox label="PACKETS SENT"   value={metrics.packets_sent.toLocaleString()} />
+              <MetricBox label="CURRENT PPS"    value={metrics.current_pps} unit="pps" color="#ff8800" />
+              <MetricBox label="PEAK PPS"       value={metrics.peak_pps||0} unit="pps" color="#ffaa00" sub="this run"/>
+              <MetricBox label="SCENARIOS RUN"  value={metrics.scenarios_run} />
+              <MetricBox label="ACTIVE SESSIONS"value={sessions.summary.active} />
+              <MetricBox label="ERRORS"         value={errCnt} color={errCnt>0?"#ff5555":"#00d4ff"} />
+              <MetricBox label="ELAPSED"        value={`${metrics.elapsed}s`} color="#aabb44" />
+            </div>
+
+            {/* KPI Panel — always visible when kpis available */}
+            {kpis&&(()=>{
+              const sc   = kpis.kpi_status||"N/A";
+              const n    = kpis.calls_attempted||0;
+              const scColor = sc==="PASS"?"#00dd88":sc==="WARN"?"#ddaa00":sc==="FAIL"?"#ff4444":"#334455";
+              const scBg    = sc==="PASS"?"#001a0d":sc==="WARN"?"#1a1200":sc==="FAIL"?"#1a0000":"#0d1525";
+              const mosVal  = kpis.mos_avg;
+              const mosColor= mosVal==null?"#334455":mosVal>=3.5?"#00dd88":mosVal>=3.1?"#ddaa00":"#ff4444";
+              const cstVal  = kpis.cst_p95_ms;
+              const cstColor= cstVal==null?"#334455":cstVal<2000?"#00dd88":cstVal<5000?"#ddaa00":"#ff4444";
+              const ssrVal  = kpis.ssr_pct||0;
+              const ssrColor= ssrVal>=98?"#00dd88":ssrVal>=90?"#ddaa00":"#ff4444";
+              const dropVal = kpis.drop_rate_pct||0;
+              const dropColor=dropVal<2?"#00dd88":dropVal<5?"#ddaa00":"#ff4444";
+
+              // MOS gauge: 1.0–4.5 mapped to 0–100%
+              const mosPct  = mosVal!=null?Math.round(((mosVal-1.0)/3.5)*100):0;
+              // CST bar: 0–5000ms → 0–100%
+              const cstAvg  = kpis.cst_avg_ms;
+              const cstPct  = cstAvg!=null?Math.min(100,Math.round((cstAvg/5000)*100)):0;
+
+              return(
+                <div className="card" style={{marginBottom:"14px",border:`1px solid ${scColor}33`,background:"#080e1a"}}>
+                  {/* Header */}
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"12px"}}>
+                    <div>
+                      <span style={{color:"#2a5060",fontSize:"13px",fontWeight:700,letterSpacing:"2px"}}>KPI ENGINE</span>
+                      <span style={{color:"#1a3040",fontSize:"13px",marginLeft:"10px"}}>ITU-T G.107 / 3GPP TS 22.101 §25</span>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:"10px"}}>
+                      <span style={{color:"#2a4055",fontSize:"13px"}}>{n} call{n!==1?"s":""} {kpis.active_calls>0&&<span style={{color:"#00d4ff"}}>· {kpis.active_calls} active</span>}</span>
+                      <span style={{background:scBg,color:scColor,border:`1px solid ${scColor}55`,borderRadius:"4px",padding:"3px 12px",fontSize:"14px",fontWeight:700,letterSpacing:"2px",minWidth:"56px",textAlign:"center"}}>{sc}</span>
+                    </div>
+                  </div>
+
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"10px"}}>
+
+                    {/* ── CALL SUCCESS RATE ── */}
+                    <div style={{background:"#070c14",borderRadius:"8px",padding:"12px",border:`1px solid ${ssrColor}33`}}>
+                      <div style={{fontSize:"12px",color:"#2a4a5a",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>CALL SUCCESS RATE</div>
+                      <div style={{fontSize:"1.8rem",fontWeight:700,color:ssrColor,lineHeight:1,fontFamily:"'Courier New',monospace"}}>
+                        {n>0?ssrVal.toFixed(1):"—"}<span style={{fontSize:"0.75rem",marginLeft:"1px",opacity:.7}}>{n>0?"%":""}</span>
+                      </div>
+                      <div style={{fontSize:"12px",color:"#1e3a50",marginTop:"6px"}}>target ≥ 98%</div>
+                      {/* Bar */}
+                      <div style={{background:"#0d1a28",borderRadius:"3px",height:"5px",marginTop:"8px",overflow:"hidden"}}>
+                        <div style={{height:"100%",width:`${ssrVal}%`,background:ssrColor,borderRadius:"3px",transition:"width .5s"}}/>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",color:"#1e3a50",marginTop:"4px"}}>
+                        <span>{kpis.calls_established||0} estab</span>
+                        <span>{kpis.calls_failed||0} failed</span>
+                      </div>
+                    </div>
+
+                    {/* ── MOS SCORE ── */}
+                    <div style={{background:"#070c14",borderRadius:"8px",padding:"12px",border:`1px solid ${mosColor}33`}}>
+                      <div style={{fontSize:"12px",color:"#2a4a5a",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>MOS SCORE</div>
+                      <div style={{fontSize:"1.8rem",fontWeight:700,color:mosColor,lineHeight:1,fontFamily:"'Courier New',monospace"}}>
+                        {mosVal!=null?mosVal.toFixed(2):"—"}
+                      </div>
+                      <div style={{fontSize:"13px",color:mosColor+"bb",marginTop:"3px"}}>{kpis.mos_label}</div>
+                      <div style={{fontSize:"12px",color:"#1e3a50",marginTop:"2px"}}>target ≥ 3.5</div>
+                      {/* Gauge bar: 1.0 → 4.5 */}
+                      <div style={{background:"#0d1a28",borderRadius:"3px",height:"5px",marginTop:"8px",overflow:"hidden"}}>
+                        <div style={{height:"100%",width:`${mosPct}%`,background:mosColor,borderRadius:"3px",transition:"width .5s"}}/>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",color:"#1e3a50",marginTop:"4px"}}>
+                        <span>min {kpis.mos_min!=null?kpis.mos_min:"—"}</span>
+                        <span>p10 {kpis.mos_p10!=null?kpis.mos_p10:"—"}</span>
+                      </div>
+                    </div>
+
+                    {/* ── SETUP LATENCY ── */}
+                    <div style={{background:"#070c14",borderRadius:"8px",padding:"12px",border:`1px solid ${cstColor}33`}}>
+                      <div style={{fontSize:"12px",color:"#2a4a5a",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>SETUP LATENCY</div>
+                      <div style={{fontSize:"1.8rem",fontWeight:700,color:cstColor,lineHeight:1,fontFamily:"'Courier New',monospace"}}>
+                        {cstAvg!=null?Math.round(cstAvg):"—"}<span style={{fontSize:"0.75rem",marginLeft:"2px",opacity:.7}}>{cstAvg!=null?"ms":""}</span>
+                      </div>
+                      <div style={{fontSize:"13px",color:"#2a4055",marginTop:"3px"}}>avg</div>
+                      <div style={{fontSize:"12px",color:"#1e3a50",marginTop:"2px"}}>target &lt; 2000ms</div>
+                      {/* Bar: 0→5000ms */}
+                      <div style={{background:"#0d1a28",borderRadius:"3px",height:"5px",marginTop:"8px",overflow:"hidden"}}>
+                        <div style={{height:"100%",width:`${cstPct}%`,background:cstColor,borderRadius:"3px",transition:"width .5s"}}/>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",color:"#1e3a50",marginTop:"4px"}}>
+                        <span>p50 {cstVal!=null?Math.round(kpis.cst_p50_ms):"—"}ms</span>
+                        <span>p95 {cstVal!=null?Math.round(cstVal):"—"}ms</span>
+                      </div>
+                    </div>
+
+                    {/* ── CALL COUNTERS ── */}
+                    <div style={{background:"#070c14",borderRadius:"8px",padding:"12px",border:"1px solid #1a2d3f"}}>
+                      <div style={{fontSize:"12px",color:"#2a4a5a",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>CALL COUNTERS</div>
+                      {[
+                        ["Attempted",  kpis.calls_attempted||0,   "#4488aa"],
+                        ["Established",kpis.calls_established||0, "#00dd88"],
+                        ["Completed",  kpis.calls_completed||0,   "#00aa66"],
+                        ["Dropped",    kpis.calls_dropped||0,     "#ff4444"],
+                        ["Drop Rate",  `${dropVal.toFixed(1)}%`,  dropColor],
+                        ["CCR",        `${(kpis.ccr_pct||0).toFixed(1)}%`, "#aabbcc"],
+                      ].map(([lbl,val,col])=>(
+                        <div key={lbl} style={{display:"flex",justifyContent:"space-between",fontSize:"13px",marginBottom:"2px"}}>
+                          <span style={{color:"#2a4055"}}>{lbl}</span>
+                          <span style={{color:col,fontWeight:700,fontFamily:"'Courier New'"}}>{val}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Chart + Quick Run */}
+            <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:"12px",marginBottom:"14px"}}>
+              <div className="card">
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"10px"}}>LIVE TRAFFIC — TOTAL PACKETS & PPS</div>
+                {metrics.history.length>0
+                  ?<PktChart history={metrics.history}/>
+                  :<div style={{color:"#1a3040",textAlign:"center",padding:"60px 0",fontSize:"13px"}}>No traffic yet — run a scenario</div>
+                }
+              </div>
+              <div className="card">
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"12px"}}>QUICK RUN</div>
+                <div style={{marginBottom:"7px"}}><label>Run Name (optional)</label><input placeholder="e.g. Regression-001" value={runName} onChange={e=>setRunName(e.target.value)} style={{width:"100%"}}/></div>
+                <div style={{marginBottom:"7px"}}><label>Protocol</label>
+                  <select value={qProto} onChange={e=>setQProto(e.target.value)} style={{width:"100%"}}>
+                    {["UDP","TCP","SIP","GTP","RTP","5G","VOLTE","ICMP"].map(p=><option key={p}>{p}</option>)}
+                  </select>
+                </div>
+                <div style={{marginBottom:"7px"}}><label>Target IP</label><input value={qTarget} onChange={e=>setQTarget(e.target.value)} style={{width:"100%"}}/></div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",marginBottom:"7px"}}>
+                  <div><label>Count</label><input type="number" value={qCount} onChange={e=>setQCount(e.target.value)} style={{width:"100%"}}/></div>
+                  <div><label>Port</label><input type="number" value={qPort} onChange={e=>setQPort(e.target.value)} style={{width:"100%"}}/></div>
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",marginBottom:"7px"}}>
+                  <div><label>UE Count</label><input type="number" value={qUe} onChange={e=>setQUe(e.target.value)} style={{width:"100%"}}/></div>
+                  <div><label>Rate Limit (PPS, 0=∞)</label><input type="number" value={qPps} min={0} onChange={e=>setQPps(e.target.value)} style={{width:"100%"}}/></div>
+                </div>
+                {/* ── Execution Mode ── */}
+                <div style={{background:"#0a1a28",borderRadius:"6px",padding:"8px 10px",marginBottom:"10px",border:"1px solid #1a3040"}}>
+                  <div style={{color:"#2a5060",fontSize:"13px",fontWeight:700,letterSpacing:"1px",marginBottom:"6px"}}>EXECUTION MODE</div>
+                  <div style={{display:"flex",gap:"4px",marginBottom:"6px"}}>
+                    {["threaded","async","scale","integrated","distributed","go"].map(m=>(
+                      <button key={m} onClick={()=>setExecMode(m)}
+                        style={{flex:1,padding:"4px 2px",fontSize:"12px",fontWeight:700,
+                          background:execMode===m?(m==="scale"?"#1a0d4a":m==="integrated"?"#0d2a1a":"#0d4a6a"):"#0d1f2d",
+                          color:execMode===m?(m==="scale"?"#aa88ff":m==="integrated"?"#00dd88":"#00d4ff"):"#2a5060",
+                          border:`1px solid ${execMode===m?(m==="scale"?"#aa88ff":m==="integrated"?"#00dd88":"#00d4ff"):"#1a3040"}`,
+                          borderRadius:"4px",cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.5px"}}>
+                        {m==="threaded"?"Thread":m==="async"?"Async":m==="scale"?"Scale":m==="integrated"?"Integr.":m==="distributed"?"Distrib.":"Go"}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{fontSize:"13px",color:"#2a4a5a",marginBottom:"6px",lineHeight:1.5}}>
+                    {execMode==="threaded"&&"BoundedWorkerPool — bounded queue + backpressure. Up to 1000 UEs."}
+                    {execMode==="async"&&"asyncio + to_thread — Semaphore gates concurrent threads. Good for 100–500 UEs."}
+                    {execMode==="scale"&&<span style={{color:"#8866cc"}}>⚡ Native async — 1 shared socket + coroutine per UE. Zero threads. SIP/GTP up to 1000+ UEs.</span>}
+                    {execMode==="integrated"&&<span style={{color:"#00dd88"}}>🔗 Full call flow — NAS Registration → GTP Bearer → SIP/IMS → RTP media. PDN IP flows into SDP. Negotiated codec starts RTP.</span>}
+                    {execMode==="distributed"&&"multiprocessing — true CPU parallelism, bypasses GIL. Best for max throughput."}
+                    {execMode==="go"&&"Native Go binary — bypasses Python GIL entirely. GTP/SIP only. Compiles on first run."}
+                  </div>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}}>
+                    {execMode==="scale"&&(
+                      <>
+                        <div>
+                          <label>UE Count (1–1000)</label>
+                          <input type="range" min={1} max={1000} value={qUe}
+                            onChange={e=>setQUe(e.target.value)}
+                            style={{width:"100%",accentColor:"#aa88ff",background:"none",border:"none",padding:"4px 0"}}/>
+                          <div style={{textAlign:"center",color:"#aa88ff",fontWeight:700,fontSize:"15px"}}>{qUe} UEs</div>
+                        </div>
+                        <div>
+                          <label>Concurrency (active)</label>
+                          <input type="number" value={qConcurrency} min={1} max={1000}
+                            onChange={e=>setQConcurrency(e.target.value)} style={{width:"100%"}}/>
+                        </div>
+                      </>
+                    )}
+                    {execMode!=="distributed"&&execMode!=="scale"&&(
+                      <div><label>Concurrency</label>
+                        <input type="number" value={qConcurrency} min={1} max={2000} onChange={e=>setQConcurrency(e.target.value)} style={{width:"100%"}}/>
+                      </div>
+                    )}
+                    {execMode==="distributed"&&(
+                      <div><label>Num Workers</label>
+                        <input type="number" value={qNumWorkers} min={1} max={32} onChange={e=>setQNumWorkers(e.target.value)} style={{width:"100%"}}/>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button className="btn btn-primary" style={{width:"100%"}} disabled={running} onClick={quickRun}>
+                  {running?"⏳ Running...":"▶ Send Traffic"}
+                </button>
+
+                <div style={{borderTop:"1px solid #1a2f45",margin:"12px 0"}}/>
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>AI MODE</div>
+                <div style={{display:"flex",alignItems:"center",gap:"8px",marginBottom:"8px"}}>
+                  <label style={{margin:0,cursor:"pointer",display:"flex",alignItems:"center",gap:"6px"}}>
+                    <input type="checkbox" checked={useAI} onChange={e=>setUseAI(e.target.checked)} style={{width:"auto",padding:"0"}}/>
+                    <span style={{color:"#4a6070",fontSize:"13px"}}>Use AI</span>
+                  </label>
+                  <select value={provider} onChange={e=>setProvider(e.target.value)} style={{flex:1,fontSize:"13px"}}>
+                    <option value="ollama">Ollama</option>
+                    <option value="chatgpt">ChatGPT</option>
+                    <option value="claude">Claude</option>
+                  </select>
+                </div>
+                {useAI&&<textarea rows={2} value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Describe traffic scenario..." style={{width:"100%",marginBottom:"8px",resize:"vertical"}}/>}
+                {useAI&&<button className="btn btn-primary" style={{width:"100%"}} disabled={running||!desc} onClick={aiRun}>▶ Run with AI</button>}
+              </div>
+            </div>
+
+            {/* Recent logs */}
+            <div className="card">
+              <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>RECENT OUTPUT</div>
+              <div style={{maxHeight:"160px",overflowY:"auto"}}>
+                {logs.length===0
+                  ?<div style={{color:"#1a3040",fontSize:"13px"}}>— no output yet —</div>
+                  :logs.slice(-50).map((l,i)=><LogRow key={i} e={l}/>)
+                }
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══ TERMINAL ══ */}
+        {tab==="terminal"&&(
+          <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 130px)"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"8px"}}>
+              <span style={{color:"#334455",fontSize:"13px"}}>{logs.length} entries</span>
+              <div style={{display:"flex",gap:"6px"}}>
+                {logs.length>0&&<button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:"13px"}} onClick={dlLogs}>⬇ Download</button>}
+                <button className="btn btn-ghost" style={{padding:"4px 10px",fontSize:"13px"}} onClick={doClear}>🗑 Clear</button>
+              </div>
+            </div>
+            <div style={{flex:1,background:"#040810",border:"1px solid #1a2f45",borderRadius:"8px",padding:"12px",overflowY:"auto"}}>
+              {logs.length===0
+                ?<div style={{color:"#1a3040",fontSize:"13px"}}>— no output — run a scenario to see logs here</div>
+                :logs.map((l,i)=><LogRow key={i} e={l}/>)
+              }
+              <div ref={logEndRef}/>
+            </div>
+            {error&&<div style={{marginTop:"8px",padding:"8px 12px",background:"#1a0808",border:"1px solid #ff444433",borderRadius:"6px",color:"#ff6666",fontSize:"13px"}}>⚠ {error}</div>}
+          </div>
+        )}
+
+        {/* ══ SCENARIOS ══ */}
+        {tab==="scenarios"&&(
+          <div>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"12px",flexWrap:"wrap",gap:"8px"}}>
+              <div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}>
+                {CATS.map(c=>(
+                  <button key={c} className="btn btn-ghost" onClick={()=>setCatFilter(c)}
+                    style={{padding:"4px 12px",fontSize:"13px",borderColor:catFilter===c?"#00d4ff55":"#1e3a5f",color:catFilter===c?"#00d4ff":"#4a6070"}}>
+                    {c}
+                  </button>
+                ))}
+              </div>
+              <span style={{color:"#2a4055",fontSize:"14px"}}>{visScen.length} scenarios • Each card has its own config</span>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(320px,1fr))",gap:"10px"}}>
+              {visScen.map(sc=>(
+                <ScenCard key={sc.id} sc={sc} running={running} openaiKey={openaiKey} anthropicKey={anthropicKey} ollamaUrl={ollamaUrl} ollamaModel={ollamaModel}/>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ══ INSPECTOR ══ */}
+        {tab==="inspector"&&(
+          <InspectorTab captures={captures} selPkt={selPkt} setSelPkt={setSelPkt}/>
+        )}
+
+        {/* ══ RUNS ══ */}
+        {tab==="runs"&&(
+          <div>
+            {/* DB summary */}
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"8px",marginBottom:"14px"}}>
+              <MetricBox label="TOTAL RUNS"     value={runStats.total||0}/>
+              <MetricBox label="TOTAL PACKETS"  value={(runStats.total_packets||0).toLocaleString()}/>
+              <MetricBox label="PEAK PPS EVER"  value={runStats.max_pps||0} unit="pps" color="#ff8800"/>
+              <MetricBox label="FAILED RUNS"    value={runStats.failures||0} color={(runStats.failures||0)>0?"#ff5555":"#00d4ff"}/>
+            </div>
+
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"12px"}}>
+              {/* Run list */}
+              <div style={{display:"flex",flexDirection:"column"}}>
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>
+                  TEST RUN HISTORY — {runs.length} runs stored
+                  <button className="btn btn-ghost" style={{marginLeft:"10px",padding:"2px 8px",fontSize:"14px"}} onClick={fetchRuns}>↻ Refresh</button>
+                </div>
+                <div style={{background:"#040810",border:"1px solid #1a2f45",borderRadius:"8px",overflowY:"auto",maxHeight:"calc(100vh - 260px)"}}>
+                  {runs.length===0
+                    ?<div style={{color:"#1a3040",fontSize:"13px",padding:"20px",textAlign:"center"}}>No runs yet — run a scenario to record a test</div>
+                    :<table style={{width:"100%",borderCollapse:"collapse",fontSize:"13px"}}>
+                      <thead style={{position:"sticky",top:0,background:"#050a10"}}>
+                        <tr>{["#","Name","Proto","Target","Status","Pkts","PPS","Dur","Started",""].map(h=>(
+                          <th key={h} style={{color:"#2a4055",padding:"6px 6px",textAlign:"left",borderBottom:"1px solid #1a2f45",fontSize:"14px",whiteSpace:"nowrap"}}>{h}</th>
+                        ))}</tr>
+                      </thead>
+                      <tbody>
+                        {runs.map((r,i)=>{
+                          const sel=selRun===r.id;
+                          const sc={passed:"#00aa66",failed:"#ff4444",running:"#ffaa00",stopped:"#778899"}[r.status]||"#778899";
+                          return(
+                            <tr key={r.id} onClick={()=>loadRunDetail(r.id)}
+                              style={{cursor:"pointer",background:sel?"#0a1e35":i%2?"#0d1525":"transparent",borderLeft:sel?"3px solid #00d4ff":"3px solid transparent"}}>
+                              <td style={{padding:"4px 6px",color:"#2a4a5a",fontFamily:"monospace"}}>{r.id}</td>
+                              <td style={{padding:"4px 6px",color:"#7aaccc",maxWidth:"120px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.name}</td>
+                              <td style={{padding:"4px 6px"}}><span style={{color:"#00d4ff",fontSize:"14px"}}>{r.protocol}</span></td>
+                              <td style={{padding:"4px 6px",color:"#4a6070",fontFamily:"monospace",fontSize:"14px"}}>{r.target}</td>
+                              <td style={{padding:"4px 6px"}}><span style={{color:sc,fontSize:"14px",fontWeight:700}}>{r.status}</span></td>
+                              <td style={{padding:"4px 6px",color:"#5a7a8a",fontFamily:"monospace"}}>{(r.packets_sent||0).toLocaleString()}</td>
+                              <td style={{padding:"4px 6px",color:"#ff8800",fontFamily:"monospace"}}>{r.peak_pps}</td>
+                              <td style={{padding:"4px 6px",color:"#4a6070",fontFamily:"monospace"}}>{r.duration_sec}s</td>
+                              <td style={{padding:"4px 6px",color:"#2a4055",fontSize:"14px"}}>{(r.started_at||"").replace("T"," ")}</td>
+                              <td style={{padding:"4px 6px",whiteSpace:"nowrap"}} onClick={e=>e.stopPropagation()}>
+                                <button className="btn btn-ghost" style={{padding:"2px 6px",fontSize:"13px",marginRight:"3px"}} onClick={()=>exportRun(r.id,"json")}>JSON</button>
+                                <button className="btn btn-ghost" style={{padding:"2px 6px",fontSize:"13px",marginRight:"3px"}} onClick={()=>exportRun(r.id,"csv")}>CSV</button>
+                                <button style={{background:"none",border:"none",color:"#ff4444",cursor:"pointer",fontSize:"14px"}} onClick={()=>deleteRun(r.id)}>🗑</button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  }
+                </div>
+              </div>
+
+              {/* Run detail */}
+              <div>
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"8px"}}>
+                  RUN DETAIL {runDetail?`— #${runDetail.id} ${runDetail.name}`:""}
+                </div>
+                {!runDetail
+                  ?<div className="card" style={{color:"#1a3040",fontSize:"13px"}}>← select a run to see details</div>
+                  :<div>
+                    <div className="card" style={{marginBottom:"10px"}}>
+                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",fontSize:"13px"}}>
+                        {[["Protocol",runDetail.protocol],["Target",runDetail.target],
+                          ["Status",runDetail.status],["Duration",`${runDetail.duration_sec}s`],
+                          ["Packets",runDetail.packets_sent],["Peak PPS",runDetail.peak_pps],
+                          ["Errors",runDetail.errors],["Mode",runDetail.mode]
+                        ].map(([k,v])=>(
+                          <div key={k} style={{display:"flex",gap:"8px",borderBottom:"1px solid #0d1a25",padding:"3px 0"}}>
+                            <span style={{color:"#2a5a70",minWidth:"80px"}}>{k}</span>
+                            <span style={{color:"#7aaccc",fontFamily:"monospace"}}>{String(v??"—")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"6px"}}>
+                      CAPTURED PACKETS ({(runDetail.captures||[]).length})
+                    </div>
+                    <div style={{background:"#040810",border:"1px solid #1a2f45",borderRadius:"8px",overflowY:"auto",maxHeight:"200px"}}>
+                      <table style={{width:"100%",borderCollapse:"collapse",fontSize:"14px"}}>
+                        <thead style={{position:"sticky",top:0,background:"#050a10"}}>
+                          <tr>{["#","Time","Proto","Dst","Port","Size"].map(h=>(
+                            <th key={h} style={{color:"#2a4055",padding:"5px 6px",textAlign:"left",borderBottom:"1px solid #1a2f45"}}>{h}</th>
+                          ))}</tr>
+                        </thead>
+                        <tbody>
+                          {(runDetail.captures||[]).map((p,i)=>(
+                            <tr key={p.id||i} style={{background:i%2?"#0d1525":"transparent"}}>
+                              <td style={{padding:"3px 6px",color:"#2a4a5a",fontFamily:"monospace"}}>{p.seq}</td>
+                              <td style={{padding:"3px 6px",color:"#335566",fontFamily:"monospace"}}>{p.ts}</td>
+                              <td style={{padding:"3px 6px",color:"#00d4ff",fontSize:"14px"}}>{p.proto}</td>
+                              <td style={{padding:"3px 6px",color:"#5a7a8a",fontFamily:"monospace"}}>{p.dst}</td>
+                              <td style={{padding:"3px 6px",color:"#3a5a6a",fontFamily:"monospace"}}>{p.port}</td>
+                              <td style={{padding:"3px 6px",color:"#3a5a6a",fontFamily:"monospace"}}>{p.size}B</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style={{display:"flex",gap:"8px",marginTop:"10px"}}>
+                      <button className="btn btn-ghost" style={{fontSize:"13px"}} onClick={()=>exportRun(runDetail.id,"json")}>⬇ Export JSON</button>
+                      <button className="btn btn-ghost" style={{fontSize:"13px"}} onClick={()=>exportRun(runDetail.id,"csv")}>⬇ Export CSV</button>
+                      <button className="btn btn-danger" style={{fontSize:"13px",padding:"7px 12px"}} onClick={()=>deleteRun(runDetail.id)}>🗑 Delete</button>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══ SESSIONS ══ */}
+        {tab==="sessions"&&(
+          <div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:"8px",marginBottom:"14px"}}>
+              <MetricBox label="ACTIVE"  value={sessions.summary.active}/>
+              <MetricBox label="CLOSED"  value={sessions.summary.closed}/>
+              <MetricBox label="TOTAL"   value={sessions.summary.total}/>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"12px"}}>
+              <div className="card">
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"10px"}}>ACTIVE SESSIONS</div>
+                <SessTable rows={sessions.active}/>
+              </div>
+              <div className="card">
+                <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"10px"}}>SESSION HISTORY</div>
+                <SessTable rows={sessions.history}/>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══ GTP VALIDATOR ══ */}
+        {tab==="validator"&&<GTPValidatorPanel/>}
+
+        {/* ══ SETTINGS ══ */}
+        {tab==="settings"&&(
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"16px"}}>
+            <div>
+              <Section title="AI PROVIDERS">
+                <div style={{marginBottom:"10px"}}>
+                  <div style={{color:"#3a5060",fontSize:"13px",marginBottom:"8px",fontWeight:700}}>Ollama (Local — no key needed)</div>
+                  <Row label="URL"><input value={ollamaUrl} onChange={e=>setOllamaUrl(e.target.value)} style={{width:"100%"}}/></Row>
+                  <Row label="Model"><input value={ollamaModel} onChange={e=>setOllamaModel(e.target.value)} style={{width:"100%"}}/></Row>
+                </div>
+                <div style={{borderTop:"1px solid #1a2f45",paddingTop:"10px",marginBottom:"10px"}}>
+                  <div style={{color:"#3a5060",fontSize:"13px",marginBottom:"8px",fontWeight:700}}>ChatGPT / OpenAI</div>
+                  <Row label="API Key"><input type="password" placeholder="sk-proj-..." value={openaiKey} onChange={e=>setOpenaiKey(e.target.value)} style={{width:"100%"}}/></Row>
+                </div>
+                <div style={{borderTop:"1px solid #1a2f45",paddingTop:"10px"}}>
+                  <div style={{color:"#3a5060",fontSize:"13px",marginBottom:"8px",fontWeight:700}}>Claude / Anthropic</div>
+                  <Row label="API Key"><input type="password" placeholder="sk-ant-..." value={anthropicKey} onChange={e=>setAnthropicKey(e.target.value)} style={{width:"100%"}}/></Row>
+                </div>
+                <button className="btn btn-primary" style={{width:"100%",marginTop:"12px"}}
+                  onClick={()=>post("/api/keys",{openai:openaiKey,anthropic:anthropicKey,ollama_url:ollamaUrl,ollama_model:ollamaModel})}>
+                  💾 Save All Keys
+                </button>
+              </Section>
+            </div>
+            <div>
+              <Section title="ENGINE STATUS">
+                {(()=>{
+                  const go=engines.go;
+                  const goOk=go&&typeof go==="object"?go.compiler:!!go;
+                  const goNote=go&&typeof go==="object"
+                    ?(go.gtp_bin&&go.sip_bin
+                        ?"Binaries compiled — exec_mode=go ready"
+                        :"Compiler found — binaries compile on first run (exec_mode=go)")
+                    :"GTP-C/SIP native — needs Go compiler + source";
+                  const rows=[
+                    {on:!!engines.socket,   name:"Socket Engine",  note:"UDP/TCP/SIP/GTP/RTP — pure Python, no admin needed"},
+                    {on:!!engines.scapy,    name:"Scapy Engine",   note:"Raw IP — needs admin + WinPcap/Npcap on Windows"},
+                    {on:!!engines.ueransim, name:"UERANSIM (5G)",  note:"Full NR stack — needs Linux + nr-ue binary"},
+                    {on:goOk,               name:"Go Engine",      note:goNote},
+                    {on:!!engines.ollama,   name:"Ollama (AI)",    note:"Local LLM — needs Ollama running on this machine"},
+                  ];
+                  return rows.map((e,i)=>(
+                    <div key={i} style={{display:"flex",gap:"10px",marginBottom:"10px",alignItems:"flex-start"}}>
+                      <span style={{color:e.on?"#00ff88":"#1e3a5f",marginTop:"1px",fontSize:"13px",lineHeight:1}}>{e.on?"✔":"○"}</span>
+                      <div>
+                        <div style={{color:e.on?"#88ccaa":"#2a4055",fontSize:"14px",fontWeight:700}}>{e.name}
+                          <span style={{marginLeft:"8px",fontSize:"14px",color:e.on?"#00aa66":"#3a5060",fontWeight:400}}>{e.on?"AVAILABLE":"NOT FOUND"}</span>
+                        </div>
+                        <div style={{color:"#1e3a5f",fontSize:"14px"}}>{e.note}</div>
+                      </div>
+                    </div>
+                  ));
+                })()}
+              </Section>
+              <Section title="SAVED PROFILES">
+                <div style={{marginBottom:"10px",display:"flex",gap:"6px"}}>
+                  <input placeholder="Profile name..." value={newProfileName} onChange={e=>setNewProfileName(e.target.value)}
+                    style={{flex:1}} onKeyDown={e=>e.key==="Enter"&&saveProfile()}/>
+                  <button className="btn btn-primary" style={{padding:"5px 12px",fontSize:"13px"}} onClick={saveProfile}>
+                    💾 Save
+                  </button>
+                </div>
+                <div style={{fontSize:"14px",color:"#2a4055",marginBottom:"8px"}}>Saves current Quick Run config as a named profile</div>
+                {profiles.length===0
+                  ?<div style={{color:"#1a3040",fontSize:"13px"}}>No saved profiles yet</div>
+                  :profiles.map(p=>(
+                    <div key={p.name} style={{display:"flex",alignItems:"center",gap:"8px",padding:"6px 0",borderBottom:"1px solid #0d1a25"}}>
+                      <div style={{flex:1}}>
+                        <div style={{color:"#88b8cc",fontSize:"14px",fontWeight:700}}>{p.name}</div>
+                        <div style={{color:"#2a4055",fontSize:"14px"}}>
+                          {p.config.protocol} → {p.config.target}:{p.config.port} · {p.config.count} pkts
+                          {p.config.pps>0?` · ${p.config.pps}pps`:""} · used {p.used_count}×
+                        </div>
+                      </div>
+                      <button className="btn btn-ghost" style={{padding:"3px 8px",fontSize:"14px"}} onClick={()=>loadProfile(p)}>▶ Load</button>
+                      <button style={{background:"none",border:"none",color:"#ff4444",cursor:"pointer",fontSize:"13px"}} onClick={()=>deleteProfile(p.name)}>✕</button>
+                    </div>
+                  ))
+                }
+              </Section>
+              <Section title="HOW TO USE">
+                {[
+                  "1. Go to Scenarios tab",
+                  "2. Pick any scenario",
+                  "3. Edit Target IP / Count / Port inline",
+                  "4. Click ▶ Run",
+                  "5. Watch Dashboard for live metrics",
+                  "6. Check Terminal for protocol logs",
+                ].map((s,i)=><div key={i} style={{color:"#2a4055",fontSize:"13px",lineHeight:1.9}}>{s}</div>)}
+              </Section>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+// ── Small helpers ─────────────────────────────────────────────────────────────
+function Row({label,children}){return <div style={{marginBottom:"7px"}}><label>{label}</label>{children}</div>}
+function Section({title,children}){
+  return(
+    <div className="card" style={{marginBottom:"12px"}}>
+      <div style={{color:"#2a4055",fontSize:"14px",fontWeight:700,letterSpacing:"1px",marginBottom:"12px"}}>{title}</div>
+      {children}
+    </div>
+  );
+}
+function SessTable({rows}){
+  if(!rows||rows.length===0)return <div style={{color:"#1a3040",fontSize:"13px"}}>— empty —</div>;
+  const keys=Object.keys(rows[0]);
+  return(
+    <div style={{overflowX:"auto"}}>
+      <table style={{width:"100%",borderCollapse:"collapse",fontSize:"13px"}}>
+        <thead><tr>{keys.map(k=><th key={k} style={{color:"#2a4055",padding:"5px 8px",textAlign:"left",borderBottom:"1px solid #1a2f45",whiteSpace:"nowrap"}}>{k}</th>)}</tr></thead>
+        <tbody>{rows.map((r,i)=>(
+          <tr key={i} style={{background:i%2?"#0d1525":"transparent"}}>
+            {keys.map(k=><td key={k} style={{padding:"5px 8px",color:"#6a8090",borderBottom:"1px solid #0d1a25",maxWidth:"160px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(r[k]??"")}</td>)}
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>

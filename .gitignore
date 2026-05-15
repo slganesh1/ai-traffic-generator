@@ -1,0 +1,37 @@
+# Secrets — never commit real keys
+config.yaml
+
+# Runtime output
+logs/
+runs/
+reports/
+validation_runs/
+data/*.db
+data/*.sqlite
+
+# Generated artifacts
+model.json
+*.pcap
+*.pcapng
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

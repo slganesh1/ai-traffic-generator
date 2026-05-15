@@ -1,0 +1,36 @@
+app:
+  name: "AI Telecom Traffic Generator"
+  version: "2.0.0"
+  debug: false
+
+ai:
+  default_provider: "ollama"   # "ollama" | "chatgpt" | "claude"
+  ollama:
+    url: "http://localhost:11434"
+    model: "mistral"
+  chatgpt:
+    model: "gpt-4o-mini"
+    api_key_env: ""            # set OPENAI_API_KEY env var instead
+  claude:
+    model: "claude-opus-4-6"
+    api_key_env: ""            # set ANTHROPIC_API_KEY env var instead
+
+network:
+  default_target: "127.0.0.1"
+  default_protocol: "UDP"
+  gtp_port: 2123
+  sip_port: 5060
+  rtp_port: 4000
+
+ueransim:
+  path: "/root/UERANSIM/build"
+  mcc: "001"
+  mnc: "01"
+  key: "465B5CE8B199B49FAA5F0A2EE238A6BC"
+  op: "E8ED289DEBA952E4283B54E88E6183CA"
+  gnb_ip: "127.0.0.1"
+
+logging:
+  level: "INFO"
+  file: "logs/traffic.log"
+  max_entries: 1000
